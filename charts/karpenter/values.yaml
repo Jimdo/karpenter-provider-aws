@@ -34,6 +34,12 @@ serviceMonitor:
   # Not to be used to add additional endpoints.
   # See the Prometheus operator documentation for configurable fields https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api.md#endpoint
   endpointConfig: {}
+prometheusRule:
+  enabled: false
+  # Label for critical alerts that should wake on-call
+  criticalLabels: {}
+  # Label for alert that are fine to be handled during day time
+  warningLabels: {}
 # -- Number of replicas.
 replicas: 2
 # -- The number of old ReplicaSets to retain to allow rollback.

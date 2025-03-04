@@ -1,0 +1,82 @@
+{{- if and .Values.prometheusRule.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "karpenter.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "karpenter.labels" . | nindent 4 }}
+  {{- with .Values.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.additionalAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  groups:
+    - name: {{ include "karpenter.fullname" . }}
+      rules:
+        - alert: KarpenterMissing
+          expr: absent(karpenter_pods_state)
+          for: 10m
+          labels:
+            {{- with .Values.prometheusRule.criticalLabels }}
+            #TODO: check indentation
+              {{- toYaml . | nindent 6 }}
+            {{- end }}
+          annotations:
+            description: Karpenter metrics are not being collected. The service might be down or malfunctioning.
+            runbook_url: https://jimplan.atlassian.net/wiki/spaces/INFRA/pages/2729346034/Wonderland+2+System+Components#Service-not-running-alerts
+
+        - alert: KarpenterCanNotRegisterNewNodes
+          expr: sum(operator_nodeclaim_status_condition_count{type="Launched"}) - sum(operator_nodeclaim_status_condition_count{type="Registered"})
+          for: 15m
+          labels:
+            {{- with .Values.prometheusRule.criticalLabels }}
+            #TODO: check indentation
+              {{- toYaml . | nindent 6 }}
+            {{- end }}
+          annotations:
+            description: |
+              Karpenter in the nodepool {{`{{ $labels.nodepool }}`}} launched new nodes, but some of nodes did not registerd in the cluster during 15 min
+            summary: Problem with registering new nodes in the cluster.
+            runbook_url: https://jimplan.atlassian.net/wiki/spaces/INFRA/pages/2729346034/Wonderland+2+System+Components#Service-not-running-alerts
+
+        - alert: KarpenterNodepoolAlmostFullWarning
+          expr: sum by (nodepool,resource_type) (karpenter_nodepools_usage) / sum by (nodepool,resource_type) (karpenter_nodepools_limit) * 100 > 80
+          for: 15m
+          labels:
+            {{- with .Values.prometheusRule.warningLabels }}
+            #TODO: check indentation
+              {{- toYaml . | nindent 6 }}
+            {{- end }}
+          annotations:
+            description: |
+              Nodepool {{`{{ $labels.nodepool }}`}} launched {{`{{ $value }}`}}% {{`{{ $labels.resource_type }}`}} resources of the limit.
+            summary: Nodepool almost full (80%), please check whether something is wrong and check limits.
+
+        - alert: KarpenterNodepoolAlmostFullCritical
+          expr: sum by (nodepool,resource_type) (karpenter_nodepools_usage) / sum by (nodepool,resource_type) (karpenter_nodepools_limit) * 100 > 95
+          for: 15m
+          labels:
+            {{- with .Values.prometheusRule.criticalLabels }}
+            #TODO: check indentation
+              {{- toYaml . | nindent 6 }}
+            {{- end }}
+          annotations:
+            description: |
+              Nodepool {{`{{ $labels.nodepool }}`}} launched {{`{{ $value }}`}}% {{`{{ $labels.resource_type }}`}} resources of the limit.
+            summary: Nodepool almost full (95%), please check whether something is wrong and check limits.
+
+        - alert: KarpenterCloudproviderErrors
+          expr: increase(karpenter_cloudprovider_errors_total{controller!~"node.termination|nodeclaim.termination", error!="NodeClaimNotFoundError"}[10m]) > 0
+          for: 1m
+          labels:
+            {{- with .Values.prometheusRule.warningLabels }}
+            #TODO: check indentation
+              {{- toYaml . | nindent 6 }}
+            {{- end }}
+          annotations:
+            description: |
+              Karpenter received an error during an api call to the cloud provider.
